@@ -98,6 +98,12 @@ form.row input.grow{flex-basis:150px}
 button.danger{color:var(--bad)}
 .taskend{border-top:1px solid var(--line);padding-top:8px;display:flex;justify-content:flex-end}
 .done input.grow{text-decoration:line-through;color:var(--muted)}
+.card.mine{border:2px solid var(--accent)}
+.myrow{display:flex;gap:10px;align-items:center;width:100%;text-align:left;font-weight:400;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent;padding:8px 0}
+.myrow:first-child{border-top:0}
+.myrow .grow{display:flex;flex-direction:column;overflow-wrap:anywhere}
+.mine h3{margin-top:4px}
+.item,.item input,.item button{scroll-margin-top:12px}
 .sub{border-left:3px solid var(--line);padding-left:10px;display:flex;flex-direction:column;gap:6px}
 .price{font-variant-numeric:tabular-nums;white-space:nowrap}
 .money{width:110px}
@@ -373,12 +379,49 @@ function teamCard(){
       select("new-role",drafts.newRole||"helfer",ROLES,function(v){drafts.newRole=v;},"Rolle der neuen Person"),
       addForm("tp",[["name","Neue Person"]],"Person hinzufügen",function(v){if(findPerson(v.name)){toast("Diesen Namen gibt es schon.");return false;}addPerson(v.name,drafts.newRole||"helfer");})]);
 }
+/* Persönliche Übersicht: alles Offene der Person, die oben bei "Ich bin" gewählt ist. */
+var jumpTo="";
+function jump(tabName,patch,target){jumpTo=target;go(tabName,patch);}
+function reveal(){
+  var el=jumpTo&&$(jumpTo);jumpTo="";if(!el)return;
+  (el.closest(".item")||el).scrollIntoView({block:"start"});el.focus({preventScroll:true});
+}
+function mineCard(){
+  if(!isLead(me))return null;
+  var next=days().filter(function(d){return until(d)>=0;})[0];
+  function toTask(tid,target){openSet[tid]=true;jump("aufgaben",{task:"alle",area:"",day:"",q:""},target);}
+  function row(id,title,info,pill,onclick){return h("button",{type:"button",id:id,class:"myrow",onclick:onclick},
+    h("span",{class:"grow"},h("strong",{},title),h("span",{class:"small muted"},info)),pill,h("span",{class:"muted","aria-hidden":"true"},"›"));}
+  function dated(t){return S.days[t.day]?S.days[t.day].date:"9999";}
+  var open=all("tasks").filter(function(t){return status(t)!=="fertig";});
+  var tasks=open.filter(function(t){return t.doer===me;}).sort(function(a,b){return String(dated(a)).localeCompare(String(dated(b)));}).map(function(t){
+    return row("my-t-"+t.id,t.title,aname(t.area)+(S.days[t.day]?" · "+dayLabel(S.days[t.day]):" · ohne Termin"),
+      status(t)==="laeuft"&&h("span",{class:"pill y"},"Läuft"),function(){toTask(t.id,"open-"+t.id);});});
+  var subRows=all("subtasks").filter(function(x){return x.who===me&&!x.done&&S.tasks[x.task];}).map(function(x){
+    return row("my-s-"+x.id,x.title,"gehört zu "+S.tasks[x.task].title,null,function(){toTask(x.task,"sc-"+x.id);});});
+  var buys=liveMats().filter(function(m){return buyer(m)===me&&bstate(m)!=="da"&&counts(m);}).map(function(m){
+    var v=cur(m),state=bstate(m);
+    return row("my-m-"+m.id,m.name,(v===null?"ohne Preis":money(v))+" · "+S.tasks[m.task].title,
+      h("span",{class:"pill"+(state==="bestellt"?" y":"")},state==="bestellt"?"Bestellt":"Offen"),
+      function(){jump("einkauf",{buy:"alle",mine:false,free:false,buyArea:""},"e-"+m.id+"-st-"+state);});})
+    .concat(open.filter(function(t){return t.buyer===me&&t.doer!==me&&!mats(t.id).length;}).map(function(t){
+      return row("my-e-"+t.id,"Einkauf für "+t.title,"noch kein Material eingetragen",null,function(){toTask(t.id,"open-"+t.id);});}));
+  var brings=all("bring").filter(function(b){return b.who===me&&!b.packed;}).map(function(b){
+    return row("my-b-"+b.id,b.item,b.purpose||"",null,function(){jump("mitbringen",{},"bp-"+b.id);});});
+  var groups=[["Aufgaben",tasks],["Unteraufgaben",subRows],["Besorgen",buys],["Mitbringen",brings]].filter(function(g){return g[1].length;});
+  var free=all("tasks").filter(isFree).length;
+  return h("section",{class:"card mine",id:"mine"},
+    h("div",{},h("h2",{},pname(me)+", darum kümmerst du dich"),
+      next&&h("div",{class:"muted"},(next.label||"Nächster Tag")+" "+untilText(next))),
+    groups.length?groups.map(function(g){return h("div",{},h("h3",{},g[0]+" ("+g[1].length+")"),h("div",{class:"list"},g[1]));})
+      :[h("p",{style:"margin:0"},"Gerade ist nichts offen."),free>0&&h("div",{},h("button",{type:"button",id:"my-free",class:"primary",onclick:function(){go("aufgaben",{task:"frei",area:"",day:"",q:""});}},"Freie Aufgaben ansehen ("+free+")"))]);
+}
 V.ueberblick=function(){
   var ts=all("tasks"),done=ts.filter(function(t){return status(t)==="fertig";}).length,run=ts.filter(function(t){return status(t)==="laeuft";}).length;
   var ms=liveMats(),need=ms.filter(counts),s=sums(ms),next=days().filter(function(d){return until(d)>=0;})[0];
   var free=ts.filter(isFree).length,buyOpen=need.filter(function(m){return bstate(m)==="offen";}),noBuyer=buyOpen.filter(function(m){return !buyer(m);}).length,clar=ts.filter(function(t){return t.clarify;});
   var cap=S.config.main&&typeof S.config.main.budget==="number"?S.config.main.budget:null;
-  var out=[];
+  var out=[mineCard()];
   out.push(h("section",{class:"card"},
     h("div",{class:"row between"},
       h("div",{},h("div",{class:"big"},done+" von "+ts.length),h("div",{class:"muted"},"Aufgaben erledigt")),
@@ -506,7 +549,7 @@ function render(force){
   window.scrollTo(0,y);
 }
 document.addEventListener("focusout",function(){setTimeout(function(){if(pendingRender&&!typing())render(false);},150);});
-window.addEventListener("hashchange",function(){armed="";adding="";if(document.activeElement)document.activeElement.blur();render(true);window.scrollTo(0,0);});
+window.addEventListener("hashchange",function(){armed="";adding="";if(document.activeElement)document.activeElement.blur();render(true);window.scrollTo(0,0);reveal();});
 
 /* ---------- Verbindung zur Datenbank ---------- */
 var API="https://qxcjctnxrivlmteiqayc.supabase.co/rest/v1/rpc/",KEY="sb_publishable_M0wyefH_xmo25pOpVZJuNQ_8Cu3yO3A";
