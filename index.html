@@ -416,6 +416,22 @@ function mineCard(){
     groups.length?groups.map(function(g){return h("div",{},h("h3",{},g[0]+" ("+g[1].length+")"),h("div",{class:"list"},g[1]));})
       :[h("p",{style:"margin:0"},"Gerade ist nichts offen."),free>0&&h("div",{},h("button",{type:"button",id:"my-free",class:"primary",onclick:function(){go("aufgaben",{task:"frei",area:"",day:"",q:""});}},"Freie Aufgaben ansehen ("+free+")"))]);
 }
+/* Ausgaben je Person: bestellt oder da zählt als ausgegeben (bezahlter Betrag, sonst geplanter), offen = noch geplant. */
+function spendCard(){
+  var rows={},none={name:"Ohne Besorger",spent:0,open:0,n:0};
+  liveMats().filter(counts).forEach(function(m){
+    var b=buyer(m),r=b?(rows[b]=rows[b]||{name:pname(b),spent:0,open:0,n:0}):none,v=cur(m)||0;
+    if(bstate(m)!=="offen"||typeof m.actual==="number"){r.spent+=v;r.n++;}else r.open+=v;});
+  var list=Object.keys(rows).map(function(k){return rows[k];}).sort(function(a,b){return b.spent-a.spent||a.name.localeCompare(b.name);});
+  if(none.spent||none.open)list.push(none);
+  var total=list.reduce(function(a,r){return a+r.spent;},0),openSum=list.reduce(function(a,r){return a+r.open;},0);
+  return h("section",{class:"card",id:"spend"},h("h2",{},"Ausgaben je Person"),
+    h("div",{class:"small muted"},"Ausgegeben: bestellt oder da, mit bezahltem Betrag (sonst geplantem). Offen: noch geplant."),
+    list.length?h("div",{class:"scroll"},h("table",{},
+      h("thead",{},h("tr",{},h("th",{},"Name"),h("th",{},"Ausgegeben"),h("th",{},"Noch offen"))),
+      h("tbody",{},list.map(function(r){return h("tr",{},h("td",{},r.name),h("td",{class:"price"},money(r.spent)),h("td",{class:"price"},money(r.open)));}),
+        h("tr",{},h("th",{},"Gesamt"),h("th",{class:"price"},money(total)),h("th",{class:"price"},money(openSum)))))):h("p",{class:"muted"},"Noch nichts eingetragen."));
+}
 V.ueberblick=function(){
   var ts=all("tasks"),done=ts.filter(function(t){return status(t)==="fertig";}).length,run=ts.filter(function(t){return status(t)==="laeuft";}).length;
   var ms=liveMats(),need=ms.filter(counts),s=sums(ms),next=days().filter(function(d){return until(d)>=0;})[0];
@@ -459,6 +475,7 @@ V.ueberblick=function(){
     h("thead",{},h("tr",{},h("th",{},"Name"),h("th",{},"Auf\u00adgaben"),h("th",{},"Unter\u00adaufgaben"),h("th",{},"Be\u00adsorgen"),h("th",{},"Mit\u00adbringen"))),
     h("tbody",{},groupRow("Führungskräfte"),leaders().map(whoRow),helpers().length>0&&[groupRow("Weitere Personen"),helpers().map(whoRow)]))));
   var cl=h("section",{class:"card"},h("h2",{},"Zu klären"),clar.length?h("div",{class:"list"},clar.map(function(t){return h("div",{class:"item"},h("strong",{},t.title),h("div",{},t.clarify),h("div",{},h("button",{type:"button",id:"go-"+t.id,onclick:function(){openSet[t.id]=true;go("aufgaben",{task:"klaeren",area:"",day:"",q:""});}},"Zur Aufgabe")));})):h("p",{class:"muted"},"Gerade ist nichts offen."));
+  out.push(spendCard());
   out.push(h("div",{class:"cols"},who,cl));
   out.push(teamCard());
   return out;
