@@ -103,7 +103,8 @@ button.danger{color:var(--bad)}
 .myrow{display:flex;gap:10px;align-items:center;width:100%;text-align:left;font-weight:400;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent;padding:8px 0}
 .myrow:first-child{border-top:0}
 .myrow .grow{display:flex;flex-direction:column;overflow-wrap:anywhere}
-.mine h3{margin-top:4px}
+.mine-scroll{max-height:min(50vh,380px);overflow-y:auto;overscroll-behavior:contain;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:0 2px}
+.mine h3{margin-top:4px;position:sticky;top:0;background:var(--card);padding:6px 0 2px;z-index:1}
 .item,.item input,.item button{scroll-margin-top:12px}
 .sub{border-left:3px solid var(--line);padding-left:10px;display:flex;flex-direction:column;gap:6px}
 .price{font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -415,7 +416,7 @@ function mineCard(){
   return h("section",{class:"card mine",id:"mine"},
     h("div",{},h("h2",{},pname(me)+", darum kümmerst du dich"),
       next&&h("div",{class:"muted"},(next.label||"Nächster Tag")+" "+untilText(next))),
-    groups.length?groups.map(function(g){return h("div",{},h("h3",{},g[0]+" ("+g[1].length+")"),h("div",{class:"list"},g[1]));})
+    groups.length?h("div",{class:"mine-scroll",id:"mine-scroll",tabindex:"0","aria-label":"Deine offenen Punkte, scrollbar"},groups.map(function(g){return h("div",{},h("h3",{},g[0]+" ("+g[1].length+")"),h("div",{class:"list"},g[1]));}))
       :[h("p",{style:"margin:0"},"Gerade ist nichts offen."),free>0&&h("div",{},h("button",{type:"button",id:"my-free",class:"primary",onclick:function(){go("aufgaben",{task:"frei",area:"",day:"",q:""});}},"Freie Aufgaben ansehen ("+free+")"))]);
 }
 /* Ausgaben je Person: bestellt oder da zählt als ausgegeben (bezahlter Betrag, sonst geplanter), offen = noch geplant. */
