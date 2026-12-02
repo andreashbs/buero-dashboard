@@ -98,6 +98,7 @@ form.row input.grow{flex-basis:150px}
 button.danger{color:var(--bad)}
 .taskend{border-top:1px solid var(--line);padding-top:8px;display:flex;justify-content:flex-end}
 .done input.grow{text-decoration:line-through;color:var(--muted)}
+.search{padding:6px 0 10px}.search input{width:100%}
 .card.mine{border:2px solid var(--accent)}
 .myrow{display:flex;gap:10px;align-items:center;width:100%;text-align:left;font-weight:400;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent;padding:8px 0}
 .myrow:first-child{border-top:0}
@@ -124,6 +125,7 @@ a{color:var(--accent)}
 <header><div class="wrap">
   <div class="top"><h1>Büroentwicklung</h1><div class="me" id="me"></div></div>
   <nav id="nav" aria-label="Bereiche"></nav>
+  <div class="search"><input id="gsearch" type="search" placeholder="Alles durchsuchen: Aufgaben, Material, Personen …" aria-label="Alles durchsuchen" autocomplete="off"></div>
 </div></header>
 <main class="wrap">
   <div id="note" hidden role="status"></div>
@@ -432,6 +434,32 @@ function spendCard(){
       h("tbody",{},list.map(function(r){return h("tr",{},h("td",{},r.name),h("td",{class:"price"},money(r.spent)),h("td",{class:"price"},money(r.open)));}),
         h("tr",{},h("th",{},"Gesamt"),h("th",{class:"price"},money(total)),h("th",{class:"price"},money(openSum)))))):h("p",{class:"muted"},"Noch nichts eingetragen."));
 }
+/* Suche über alles: Aufgaben, Material, Unteraufgaben, Mitbringliste. */
+var Q="";
+function norm(x){return String(x||"").toLowerCase().replace(/ß/g,"ss").normalize("NFD").replace(/[̀-ͯ]/g,"");}
+function clearSearch(){Q="";$("gsearch").value="";}
+function searchView(){
+  var terms=norm(Q).split(/\s+/).filter(Boolean);
+  function hit(){var hay=norm(Array.prototype.join.call(arguments," "));return terms.every(function(t){return hay.indexOf(t)>=0;});}
+  function go2(tabName,patch,target){clearSearch();jump(tabName,patch,target);}
+  function toTask(tid,target){openSet[tid]=true;go2("aufgaben",{task:"alle",area:"",day:"",q:""},target);}
+  function row(id,title,info,onclick){return h("button",{type:"button",id:id,class:"myrow",onclick:onclick},
+    h("span",{class:"grow"},h("strong",{},title),h("span",{class:"small muted"},info)),h("span",{class:"muted","aria-hidden":"true"},"›"));}
+  var tasks=all("tasks").filter(function(t){return hit(t.title,t.note,t.clarify,aname(t.area),pname(t.doer),pname(t.buyer));}).map(function(t){
+    return row("sr-t-"+t.id,t.title,aname(t.area)+" · "+(lead(t)||"noch niemand")+(status(t)==="fertig"?" · erledigt":""),function(){toTask(t.id,"open-"+t.id);});});
+  var mat=liveMats().filter(function(m){return hit(m.name,S.tasks[m.task].title,pname(buyer(m)));}).map(function(m){var v=cur(m);
+    return row("sr-m-"+m.id,m.name,(v===null?"ohne Preis":money(v))+" · "+S.tasks[m.task].title+" · "+(pname(buyer(m))||"ohne Besorger")+" · "+(BUY.filter(function(b){return b[0]===bstate(m);})[0][1]),
+      function(){go2("einkauf",{buy:"alle",mine:false,free:false,buyArea:""},"e-"+m.id+"-st-"+bstate(m));});});
+  var subRows=all("subtasks").filter(function(x){return S.tasks[x.task]&&hit(x.title,pname(x.who),S.tasks[x.task].title);}).map(function(x){
+    return row("sr-s-"+x.id,x.title,"gehört zu "+S.tasks[x.task].title+" · "+(pname(x.who)||"niemand")+(x.done?" · erledigt":""),function(){toTask(x.task,"sc-"+x.id);});});
+  var br=all("bring").filter(function(b){return hit(b.item,b.purpose,pname(b.who));}).map(function(b){
+    return row("sr-b-"+b.id,b.item,(b.purpose||"")+" · "+(pname(b.who)||"niemand")+(b.packed?" · dabei":""),function(){go2("mitbringen",{},"bp-"+b.id);});});
+  var groups=[["Aufgaben",tasks],["Material",mat],["Unteraufgaben",subRows],["Mitbringen",br]].filter(function(g){return g[1].length;});
+  return [h("section",{class:"card",id:"results"},h("h2",{},"Suche: „"+Q.trim()+"“"),
+    groups.length?groups.map(function(g){return h("div",{},h("h3",{},g[0]+" ("+g[1].length+")"),h("div",{class:"list"},g[1]));}):h("p",{class:"muted",style:"margin:0"},"Nichts gefunden."),
+    h("div",{},h("button",{type:"button",id:"sr-clear",onclick:function(){clearSearch();render(true);}},"Suche beenden")))];
+}
+function searching(){return norm(Q).trim().length>=2;}
 V.ueberblick=function(){
   var ts=all("tasks"),done=ts.filter(function(t){return status(t)==="fertig";}).length,run=ts.filter(function(t){return status(t)==="laeuft";}).length;
   var ms=liveMats(),need=ms.filter(counts),s=sums(ms),next=days().filter(function(d){return until(d)>=0;})[0];
@@ -561,12 +589,12 @@ function render(force){
   $("nav").replaceChildren.apply($("nav"),TABS.map(function(x){return h("a",{href:"#"+x[0],"aria-current":x[0]===t?"page":null},x[1]);}));
   renderMe();
   if(!(loaded.tasks&&loaded.materials))return;
-  var view=$("view");view.replaceChildren();add(view,V[t]());
+  var view=$("view");view.replaceChildren();add(view,searching()?searchView():V[t]());
   if(fid&&$(fid))$(fid).focus({preventScroll:true});
   window.scrollTo(0,y);
 }
 document.addEventListener("focusout",function(){setTimeout(function(){if(pendingRender&&!typing())render(false);},150);});
-window.addEventListener("hashchange",function(){armed="";adding="";if(document.activeElement)document.activeElement.blur();render(true);window.scrollTo(0,0);reveal();});
+window.addEventListener("hashchange",function(){clearSearch();armed="";adding="";if(document.activeElement)document.activeElement.blur();render(true);window.scrollTo(0,0);reveal();});
 
 /* ---------- Verbindung zur Datenbank ---------- */
 var API="https://qxcjctnxrivlmteiqayc.supabase.co/rest/v1/rpc/",KEY="sb_publishable_M0wyefH_xmo25pOpVZJuNQ_8Cu3yO3A";
@@ -610,7 +638,7 @@ function sync(){
   .finally(function(){polling=false;if(seq!==writeSeq&&!pending)sync();});
 }
 function screen(locked){
-  $("gate").hidden=!locked;$("view").hidden=locked;$("nav").hidden=locked;$("me").hidden=locked;
+  $("gate").hidden=!locked;$("view").hidden=locked;$("nav").hidden=locked;$("me").hidden=locked;$("gsearch").parentNode.hidden=locked;
 }
 function gateMsg(text){var m=$("gate-msg");m.textContent=text||"";m.hidden=!text;}
 function lock(message){
@@ -629,6 +657,8 @@ $("gate-form").addEventListener("submit",function(e){
   .finally(function(){$("gate-go").disabled=false;});
 });
 
+$("gsearch").addEventListener("input",function(e){Q=e.target.value;render(true);});
+$("gsearch").addEventListener("keydown",function(e){if(e.key==="Escape"){clearSearch();render(true);}});
 /* ---------- Start ---------- */
 Object.keys(S).forEach(function(name){
   db.collection(name).onSnapshot(function(snap){
