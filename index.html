@@ -200,8 +200,11 @@ function areaOf(m){return (S.tasks[m.task]||{}).area||"Ohne Bereich";}
 function liveMats(){return all("materials").filter(function(m){return S.tasks[m.task];});}
 function sums(list){var r={plan:0,da:0,bestellt:0,offen:0,noprice:0,optional:0};list.forEach(function(m){var v=cur(m);
   if(!counts(m)){r.optional+=v||0;return;}if(v===null){r.noprice++;return;}r.plan+=v;r[bstate(m)]+=v;});return r;}
+function supporters(t){return (Array.isArray(t.support)?t.support:[]).filter(function(id){return pname(id);});}
+function supports(t,id){return !!id&&supporters(t).indexOf(id)>=0;}
+function setSupport(tid,fn){var cur=(S.tasks[tid]||{}).support;cur=Array.isArray(cur)?cur.slice():[];var next=fn(cur);upd("tasks",tid,{support:next});}
 function isFree(t){return status(t)!=="fertig"&&!isLead(t.doer);}
-function isMine(t){return isLead(me)&&(t.doer===me||t.buyer===me||mats(t.id).concat(subs(t.id)).some(function(x){return x.who===me;}));}
+function isMine(t){return isLead(me)&&(t.doer===me||supports(t,me)||t.buyer===me||mats(t.id).concat(subs(t.id)).some(function(x){return x.who===me;}));}
 function dayDate(iso){var p=String(iso).split("-");return new Date(+p[0],+p[1]-1,+p[2]);}
 function dayLabel(d,long){var x=dayDate(d.date);if(isNaN(x))return d.label||"Tag";return x.toLocaleDateString("de-DE",long?{weekday:"long",day:"numeric",month:"long"}:{weekday:"short",day:"2-digit",month:"2-digit"});}
 function until(d){var n=new Date();n.setHours(0,0,0,0);return Math.round((dayDate(d.date)-n)/864e5);}
@@ -324,6 +327,7 @@ function taskItem(t){
           st==="laeuft"&&h("span",{class:"pill y"},"Läuft"),
           lead(t)?h("span",{class:"pill g"},"Verantwortlich: "+lead(t)):st!=="fertig"&&h("span",{class:"pill r"},"frei"),
           pname(t.buyer)&&h("span",{class:"pill"},"Einkauf: "+pname(t.buyer)),
+          supporters(t).length>0&&h("span",{class:"pill"},"Unterstützt: "+supporters(t).map(pname).join(", ")),
           ss.length>0&&h("span",{class:"pill"+(sdone===ss.length?" g":"")},sdone+" von "+ss.length+(ss.length===1?" Unteraufgabe":" Unteraufgaben")),
           need.length>0&&h("span",{class:"pill"+(got===need.length?" g":"")},got+" von "+need.length+" besorgt"),
           d&&h("span",{class:"pill"},dayLabel(d)),
@@ -340,6 +344,12 @@ function taskItem(t){
         field("Einkauf",personSelect("buyer-"+t.id,t.buyer,function(x){upd("tasks",t.id,{buyer:x});},"Einkauf")),
         field("Termin",select("day-"+t.id,d?t.day:"",[["","ohne Termin"]].concat(days().map(function(x){return [x.id,dayLabel(x)];})),function(x){upd("tasks",t.id,{day:x});})),
         field("Bereich",select("area-"+t.id,areaKey(t.area),AREAS.map(function(a){return [a,aname(a)];}),function(x){upd("tasks",t.id,{area:x});}))),
+      h("div",{class:"field"},h("span",{},"Unterstützer"),
+        h("div",{class:"row"},supporters(t).map(function(pid){return h("span",{class:"pill"},pname(pid)+" ",h("button",{type:"button",id:"sup-x-"+t.id+"-"+pid,class:"quiet","aria-label":pname(pid)+" als Unterstützer entfernen",style:"min-height:0;padding:0 4px",onclick:function(){setSupport(t.id,function(l){return l.filter(function(x){return x!==pid;});});}},"×"));}),
+          supporters(t).length===0&&h("span",{class:"muted small"},"noch niemand")),
+        h("div",{class:"row"},
+          t.doer!==me&&!supports(t,me)&&takeBtn("sup-me-"+t.id,"Ich unterstütze",function(p){setSupport(t.id,function(l){return l.indexOf(p)<0?l.concat(p):l;});}),
+          personSelect("sup-"+t.id,"",function(pid){if(pid===t.doer){toast("Die verantwortliche Person ist schon dabei.");return;}setSupport(t.id,function(l){return l.indexOf(pid)<0?l.concat(pid):l;});},"Unterstützer hinzufügen","Person hinzufügen …"))),
       t.clarify&&h("div",{class:"sub"},h("strong",{},"Zu klären"),h("div",{},t.clarify),h("div",{},h("button",{type:"button",id:"clr-"+t.id,onclick:function(){upd("tasks",t.id,{clarify:""});}},"Ist geklärt"))),
       box("Unteraufgaben",ss.length?sdone+" von "+ss.length+" erledigt":"",
         ss.length?h("div",{class:"list"},ss.map(subRow)):h("div",{class:"empty muted small"},"Noch keine."),
@@ -400,6 +410,8 @@ function mineCard(){
   var tasks=open.filter(function(t){return t.doer===me;}).sort(function(a,b){return String(dated(a)).localeCompare(String(dated(b)));}).map(function(t){
     return row("my-t-"+t.id,t.title,aname(t.area)+(S.days[t.day]?" · "+dayLabel(S.days[t.day]):" · ohne Termin"),
       status(t)==="laeuft"&&h("span",{class:"pill y"},"Läuft"),function(){toTask(t.id,"open-"+t.id);});});
+  var supp=open.filter(function(t){return supports(t,me)&&t.doer!==me;}).map(function(t){
+    return row("my-u-"+t.id,t.title,aname(t.area)+" · verantwortlich: "+(lead(t)||"noch niemand"),null,function(){toTask(t.id,"open-"+t.id);});});
   var subRows=all("subtasks").filter(function(x){return x.who===me&&!x.done&&S.tasks[x.task];}).map(function(x){
     return row("my-s-"+x.id,x.title,"gehört zu "+S.tasks[x.task].title,null,function(){toTask(x.task,"sc-"+x.id);});});
   var buys=liveMats().filter(function(m){return buyer(m)===me&&bstate(m)!=="da"&&counts(m);}).map(function(m){
@@ -411,7 +423,7 @@ function mineCard(){
       return row("my-e-"+t.id,"Einkauf für "+t.title,"noch kein Material eingetragen",null,function(){toTask(t.id,"open-"+t.id);});}));
   var brings=all("bring").filter(function(b){return b.who===me&&!b.packed;}).map(function(b){
     return row("my-b-"+b.id,b.item,b.purpose||"",null,function(){jump("mitbringen",{},"bp-"+b.id);});});
-  var groups=[["Aufgaben",tasks],["Unteraufgaben",subRows],["Besorgen",buys],["Mitbringen",brings]].filter(function(g){return g[1].length;});
+  var groups=[["Aufgaben",tasks],["Unterstützen",supp],["Unteraufgaben",subRows],["Besorgen",buys],["Mitbringen",brings]].filter(function(g){return g[1].length;});
   var free=all("tasks").filter(isFree).length;
   return h("section",{class:"card mine",id:"mine"},
     h("div",{},h("h2",{},pname(me)+", darum kümmerst du dich"),
@@ -446,7 +458,7 @@ function searchView(){
   function toTask(tid,target){openSet[tid]=true;go2("aufgaben",{task:"alle",area:"",day:"",q:""},target);}
   function row(id,title,info,onclick){return h("button",{type:"button",id:id,class:"myrow",onclick:onclick},
     h("span",{class:"grow"},h("strong",{},title),h("span",{class:"small muted"},info)),h("span",{class:"muted","aria-hidden":"true"},"›"));}
-  var tasks=all("tasks").filter(function(t){return hit(t.title,t.note,t.clarify,aname(t.area),pname(t.doer),pname(t.buyer));}).map(function(t){
+  var tasks=all("tasks").filter(function(t){return hit(t.title,t.note,t.clarify,aname(t.area),pname(t.doer),pname(t.buyer),supporters(t).map(pname).join(" "));}).map(function(t){
     return row("sr-t-"+t.id,t.title,aname(t.area)+" · "+(lead(t)||"noch niemand")+(status(t)==="fertig"?" · erledigt":""),function(){toTask(t.id,"open-"+t.id);});});
   var mat=liveMats().filter(function(m){return hit(m.name,S.tasks[m.task].title,pname(buyer(m)));}).map(function(m){var v=cur(m);
     return row("sr-m-"+m.id,m.name,(v===null?"ohne Preis":money(v))+" · "+S.tasks[m.task].title+" · "+(pname(buyer(m))||"ohne Besorger")+" · "+(BUY.filter(function(b){return b[0]===bstate(m);})[0][1]),
@@ -581,7 +593,7 @@ function renderMe(){
 }
 function saveMe(){try{localStorage.setItem("be-me",me);}catch(e){}}
 function tab(){var t=location.hash.slice(1);return V[t]?t:"ueberblick";}
-function typing(){var a=document.activeElement;return !!a&&(a.tagName==="TEXTAREA"||a.tagName==="SELECT"||(a.tagName==="INPUT"&&a.type!=="checkbox"));}
+function typing(){var a=document.activeElement;return !!a&&a.id!=="gsearch"&&(a.tagName==="TEXTAREA"||a.tagName==="SELECT"||(a.tagName==="INPUT"&&a.type!=="checkbox"));}
 function render(force){
   if(!unlocked)return;
   if(!force&&typing()){pendingRender=true;return;}
